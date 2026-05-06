@@ -252,19 +252,6 @@ TextEdit: TextEdit {
 TextEdit: TextEdit {
     range: Range {
         start: Position {
-            line: 5,
-            character: 39,
-        },
-        end: Position {
-            line: 5,
-            character: 52,
-        },
-    },
-    new_text: "",
-}
-TextEdit: TextEdit {
-    range: Range {
-        start: Position {
             line: 8,
             character: 0,
         },

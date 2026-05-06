@@ -169,9 +169,13 @@ pub fn fix_all_text_edit(actions: impl Iterator<Item = LinterCodeAction>) -> Vec
             continue;
         };
 
-        // Only safe fixes or suggestions are applied in "fix all" action/command.
-        if !FixKind::SafeFixOrSuggestion.can_apply(fixed_content.kind) {
-            debug!("Skipping unsafe fix for fix all action: {}", fixed_content.message);
+        // Only safe fixes are applied in "fix all" action/command.
+        // suggestions should only be shown in the quickfix menu.
+        if !FixKind::SafeFix.can_apply(fixed_content.kind) {
+            debug!(
+                "Skipping unsafe fix and suggestion for fix all action: {}",
+                fixed_content.message
+            );
             continue;
         }
 
@@ -193,6 +197,14 @@ fn dangerous_fix_all_text_edit(actions: impl Iterator<Item = LinterCodeAction>) 
         }) else {
             continue;
         };
+
+        if !FixKind::Suggestion.can_apply(fixed_content.kind) {
+            debug!(
+                "Skipping fix that is not a suggestion for dangerous fix all action: {}",
+                fixed_content.message
+            );
+            continue;
+        }
 
         text_edits.push(TextEdit { range: fixed_content.range, new_text: fixed_content.code });
     }
