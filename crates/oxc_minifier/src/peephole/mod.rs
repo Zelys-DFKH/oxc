@@ -124,9 +124,17 @@ impl<'a> PeepholeOptimizations {
         }
     }
 
+    /// Refresh `ScopeFlags::DirectEval` from live direct-eval call sites.
+    ///
+    /// `direct_eval_scopes` lists scopes that still contain a direct `eval(...)` call.
+    /// Clears `DirectEval` from every scope, then re-propagates from each scope in the
+    /// set up to the root.
+    ///
+    /// Skipping this leaves `DirectEval` set on scopes whose only eval call was just
+    /// DCE'd, which keeps unused-declaration removal conservative until reparse.
     fn refresh_direct_eval_flags(scoping: &mut Scoping, direct_eval_scopes: &FxHashSet<ScopeId>) {
-        // Semantic propagates `DirectEval` to the root, so an empty live set plus a clean
-        // root means no scope has the flag — nothing to clear or set.
+        // Semantic propagates `DirectEval` to the root, so an empty live set plus a
+        // clean root means no scope has the flag — nothing to clear or set.
         if direct_eval_scopes.is_empty() && !scoping.root_scope_flags().contains_direct_eval() {
             return;
         }
@@ -139,7 +147,7 @@ impl<'a> PeepholeOptimizations {
             let mut ancestor = Some(scope_id);
             while let Some(scope_id) = ancestor {
                 let flags = scoping.scope_flags_mut(scope_id);
-                // An earlier iteration already flagged this scope; the rest of the chain too.
+                // An earlier iteration already flagged this chain; stop walking up.
                 if flags.contains_direct_eval() {
                     break;
                 }
@@ -159,15 +167,14 @@ impl<'a> Traverse<'a> for PeepholeOptimizations {
 
     fn exit_program(&mut self, program: &mut Program<'a>, ctx: &mut TraverseCtx<'a>) {
         if ctx.state.changed {
-            // Remove stale references by collecting the set of live references from
-            // the AST and retaining only those in each symbol's reference list.
-            // This is done as a batch rather than deleting references one at a time,
-            // because individual deletion (`delete_resolved_reference`) uses a linear
-            // scan (`.position()`) per call, so removing many references to the same
-            // symbol is O(n²) (happens in bundler output with thousands of unused
-            // `var import_X = __toESM(require_Y())` declarations).
-            // Also refresh `DirectEval` scope flags from the live AST. Dead eval calls can
-            // otherwise keep unused-declaration removal disabled until a fresh parse.
+            // Walk the live AST to collect data the peephole pass left stale:
+            // - Live `IdentifierReference` IDs, so dead references can be batch-pruned
+            //   from each symbol's reference list (individual deletion via
+            //   `delete_resolved_reference` is O(n) per call, O(n²) over many removals,
+            //   which shows up in bundler output with thousands of unused
+            //   `var import_X = __toESM(require_Y())` declarations).
+            // - Scopes that still contain a direct `eval()` call, needed by
+            //   `refresh_direct_eval_flags`.
             let mut collector = LiveUsageCollector::new(ctx.scoping());
             collector.visit_program(program);
             let LiveUsageCollector { refs, direct_eval_scopes, .. } = collector;
